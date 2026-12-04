@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>jubilant carnival</title>
+<meta name="description" content="A tiny page with confetti.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎉</text></svg>">
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body {
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background:
+      radial-gradient(60vmax 60vmax at 15% 15%, rgba(199, 125, 255, .22), transparent 60%),
+      radial-gradient(55vmax 55vmax at 85% 85%, rgba(77, 150, 255, .18), transparent 60%),
+      linear-gradient(160deg, #12112a, #1d1442 55%, #2a1238);
+    color: #fff;
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  main {
+    position: relative;
+    padding: 1.5rem;
+    text-align: center;
+    pointer-events: none;
+  }
+  h1 {
+    font-size: clamp(2.6rem, 10vw, 7.5rem);
+    font-weight: 800;
+    line-height: 1.05;
+    letter-spacing: -.02em;
+    text-shadow: 0 .06em .25em rgba(0, 0, 0, .35);
+  }
+  .word { display: inline-block; white-space: nowrap; }
+  .ch {
+    display: inline-block;
+    color: var(--c);
+    animation:
+      rise .9s cubic-bezier(.2, .8, .2, 1) both,
+      bob 3.2s ease-in-out infinite;
+    animation-delay:
+      calc(var(--i) * 55ms),
+      calc(var(--i) * 140ms + .9s);
+  }
+  @keyframes rise {
+    from { opacity: 0; scale: .4; filter: blur(10px); }
+    to   { opacity: 1; scale: 1;  filter: blur(0); }
+  }
+  @keyframes bob {
+    0%, 100% { translate: 0 0; rotate: 0deg; }
+    50%      { translate: 0 -.12em; rotate: -3deg; }
+  }
+  p {
+    margin-top: 1.4rem;
+    font-size: clamp(.9rem, 2.4vw, 1.1rem);
+    letter-spacing: .08em;
+    opacity: .55;
+    animation: fade 1.2s ease 1.8s both;
+  }
+  @keyframes fade { from { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    .ch, p { animation: none; }
+  }
+</style>
+</head>
+<body>
+<canvas aria-hidden="true"></canvas>
+<main>
+  <h1>jubilant carnival</h1>
+  <p>tap or click anywhere</p>
+</main>
+<script>
+  const COLORS = ['#ff6b6b', '#ffd93d', '#6bcb77', '#4d96ff', '#c77dff', '#ff9f1c'];
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const rand = (a, b) => a + Math.random() * (b - a);
+  const pick = list => list[Math.random() * list.length | 0];
+
+  const title = document.querySelector('h1');
+  let index = 0;
+  title.innerHTML = title.textContent.split(' ').map(word =>
+    '<span class="word">' + [...word].map(ch =>
+      `<span class="ch" style="--i:${index};--c:${COLORS[index++ % COLORS.length]}">${ch}</span>`
+    ).join('') + '</span>'
+  ).join(' ');
+  title.setAttribute('aria-label', title.textContent);
+
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  let width = 0, height = 0;
+  const pieces = [];
+
+  function resize() {
+    const dpr = Math.min(devicePixelRatio || 1, 2);
+    width = innerWidth;
+    height = innerHeight;
+    canvas.width = width * dpr;
+    canvas.height = height * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+
+  function piece(x, y, vx, vy, falling) {
+    const depth = rand(.45, 1);
+    return {
+      x, y, vx, vy, falling, depth,
+      size: rand(7, 13) * depth,
+      color: pick(COLORS),
+      shape: pick(['rect', 'rect', 'circle', 'ribbon']),
+      rot: rand(0, Math.PI * 2), spin: rand(-.04, .04),
+      flip: rand(0, Math.PI * 2), flipSpeed: rand(.03, .08),
+      sway: rand(0, Math.PI * 2), swaySpeed: rand(.01, .03),
+    };
+  }
+
+  function fillAmbient() {
+    const target = Math.max(30, Math.min(120, Math.round(width * height / 14000)));
+    let ambient = pieces.filter(p => p.falling).length;
+    while (ambient++ < target) {
+      const p = piece(rand(0, width), rand(-height, height), rand(-.2, .2), 0, true);
+      p.vy = rand(.5, 1.1) * p.depth;
+      pieces.push(p);
+    }
+  }
+
+  function burst(x, y, count, angle, spread, minSpeed, maxSpeed) {
+    if (reduceMotion) return;
+    for (let i = 0; i < count; i++) {
+      const a = angle + rand(-spread, spread);
+      const v = rand(minSpeed, maxSpeed);
+      pieces.push(piece(x, y, Math.cos(a) * v, Math.sin(a) * v, false));
+    }
+    if (pieces.length > 700) pieces.splice(0, pieces.length - 700);
+  }
+
+  function step(p, dt) {
+    p.rot += p.spin * dt;
+    p.flip += p.flipSpeed * dt;
+    p.sway += p.swaySpeed * dt;
+    if (p.falling) {
+      p.x += (p.vx + Math.sin(p.sway) * .6 * p.depth) * dt;
+      p.y += p.vy * dt;
+      if (p.y > height + 20) { p.y = -20; p.x = rand(0, width); }
+      if (p.x < -20) p.x = width + 20;
+      if (p.x > width + 20) p.x = -20;
+    } else {
+      const drag = Math.pow(.96, dt);
+      p.vx *= drag;
+      p.vy = p.vy * drag + .08 * dt;
+      p.x += (p.vx + Math.sin(p.sway) * .5) * dt;
+      p.y += p.vy * dt;
+    }
+  }
+
+  function draw(p) {
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(p.rot);
+    ctx.scale(1, Math.cos(p.flip));
+    ctx.globalAlpha = .35 + .6 * p.depth;
+    ctx.fillStyle = ctx.strokeStyle = p.color;
+    const s = p.size;
+    if (p.shape === 'rect') {
+      ctx.fillRect(-s / 2, -s / 3, s, s * .66);
+    } else if (p.shape === 'circle') {
+      ctx.beginPath();
+      ctx.arc(0, 0, s * .4, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.lineWidth = Math.max(1.5, s * .22);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-s * .8, 0);
+      ctx.bezierCurveTo(-s * .3, -s * .6, s * .3, s * .6, s * .8, 0);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min((now - last) / 16.67, 3);
+    last = now;
+    ctx.clearRect(0, 0, width, height);
+    for (let i = pieces.length - 1; i >= 0; i--) {
+      const p = pieces[i];
+      step(p, dt);
+      if (!p.falling && p.y > height + 30) { pieces.splice(i, 1); continue; }
+      draw(p);
+    }
+    requestAnimationFrame(frame);
+  }
+
+  function cannons() {
+    const speed = Math.max(14, height * .034);
+    burst(0, height, 70, -Math.PI / 3, .3, speed * .6, speed);
+    burst(width, height, 70, -Math.PI * 2 / 3, .3, speed * .6, speed);
+  }
+
+  function drawStill() {
+    pieces.forEach(p => { p.x = rand(0, width); p.y = rand(0, height); draw(p); });
+  }
+
+  resize();
+  fillAmbient();
+  addEventListener('resize', () => {
+    resize();
+    fillAmbient();
+    if (reduceMotion) drawStill();
+  });
+  addEventListener('pointerdown', e => burst(e.clientX, e.clientY, 60, 0, Math.PI, 2, 9));
+
+  if (reduceMotion) {
+    drawStill();
+  } else {
+    requestAnimationFrame(frame);
+    setTimeout(cannons, 500);
+  }
+</script>
+</body>
+</html>
